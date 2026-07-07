@@ -81,8 +81,10 @@ variable "data_collection_rules" {
     in-module endpoint by map key (data_collection_endpoint) or an external one by id
     (data_collection_endpoint_id). CUSTOM TABLE PREREQUISITE: a flow whose output stream is
     Custom-<Table>_CL needs that custom table to already exist in the destination workspace or
-    ARM refuses the rule (InvalidPayload, table not available); azurerm cannot create custom
-    tables, so create the table with azapi first.
+    ARM refuses the rule (InvalidPayload, table not available). The Libre DevOps
+    log-analytics-workspace module creates custom tables natively (custom_tables, via
+    azurerm_log_analytics_workspace_table_custom_log); reference its custom_table_ids so the
+    table lands before the rule.
   EOT
   type = map(object({
     kind        = optional(string)
