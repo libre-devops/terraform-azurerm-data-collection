@@ -137,11 +137,12 @@ module "data_collection" {
 
       data_flows = [
         {
+          # No transform here on purpose: ARM rejects transformKql on this agent syslog flow
+          # with a bare InvalidPayload 400 (caught live). Ingestion-time KQL belongs to
+          # workspace transformation DCRs and the ingestion API path; the mocked tests keep the
+          # attribute covered.
           streams      = ["Microsoft-Syslog"]
           destinations = ["law-central"]
-          # An explicit transform (identity here) shows where ingestion-time KQL lives; real
-          # rules filter or reshape with the same mechanism.
-          transform_kql = "source"
         },
         {
           streams      = ["Microsoft-Perf"]
