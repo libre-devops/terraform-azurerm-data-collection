@@ -79,7 +79,10 @@ variable "data_collection_rules" {
     (all ten kinds), destinations (all eight kinds), data_flows with optional KQL transforms,
     and stream_declarations keyed by stream name for custom text or JSON streams. Reference an
     in-module endpoint by map key (data_collection_endpoint) or an external one by id
-    (data_collection_endpoint_id).
+    (data_collection_endpoint_id). CUSTOM TABLE PREREQUISITE: a flow whose output stream is
+    Custom-<Table>_CL needs that custom table to already exist in the destination workspace or
+    ARM refuses the rule (InvalidPayload, table not available); azurerm cannot create custom
+    tables, so create the table with azapi first.
   EOT
   type = map(object({
     kind        = optional(string)
@@ -283,6 +286,16 @@ variable "data_collection_rules" {
       ]
     ]))
     error_message = "performance_counters sampling_frequency_in_seconds must be between 1 and 1800."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for r in values(var.data_collection_rules) : [
+        for pc in(r.data_sources == null ? [] : r.data_sources.performance_counters) :
+        !contains(pc.streams, "Microsoft-InsightsMetrics") || pc.sampling_frequency_in_seconds == 60
+      ]
+    ]))
+    error_message = "Counters collected on the Microsoft-InsightsMetrics stream must sample at exactly 60 seconds (ARM refuses anything else with a bare InvalidPayload; caught live)."
   }
 
   validation {

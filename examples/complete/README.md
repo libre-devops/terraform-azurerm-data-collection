@@ -151,7 +151,7 @@ module "data_collection" {
           name                          = "perf-core"
           streams                       = ["Microsoft-Perf", "Microsoft-InsightsMetrics"]
           counter_specifiers            = ["Processor(*)\\% Processor Time", "Memory(*)\\Available MBytes Memory", "Logical Disk(*)\\% Free Space"]
-          sampling_frequency_in_seconds = 30
+          sampling_frequency_in_seconds = 60
         }]
       }
 
@@ -168,12 +168,10 @@ module "data_collection" {
 
       data_flows = [
         {
-          # No transform here on purpose: ARM rejects transformKql on this agent syslog flow
-          # with a bare InvalidPayload 400 (caught live). Ingestion-time KQL belongs to
-          # workspace transformation DCRs and the ingestion API path; the mocked tests keep the
-          # attribute covered.
           streams      = ["Microsoft-Syslog"]
           destinations = ["law-central"]
+          # An identity transform showing where ingestion-time KQL lives; probe-proven live.
+          transform_kql = "source"
         },
         {
           streams      = ["Microsoft-Perf"]
