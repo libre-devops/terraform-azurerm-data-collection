@@ -78,8 +78,9 @@ back.
   < 3.0.0`). Terraform installs it on `init`; it reads the same `ARM_*` environment variables
   and Azure CLI login as azurerm, so a `provider "azapi" {}` block is only needed to set options
   such as `use_oidc` explicitly. The patch's api-version is `data_collection_endpoint_api_version`
-  (default `2023-03-11`). azapi does not validate an `azapi_update_resource` body against its
-  embedded schema, so there is no `schema_validation_enabled` switch here.
+  (default `2023-03-11`). `azapi_update_resource` has no `schema_validation_enabled` switch, so
+  there is none here. It does keep only the properties its embedded schema knows, and
+  `dataCollectionEndpoints@2023-03-11` has `identity` in that schema.
 - **azurerm updates keep the identity.** azurerm 5.16.0 updates an endpoint by reading it,
   changing only the arguments that changed (tags, description, kind, public network access) and
   PUTting the whole model back, and that model (`insights/2023-03-11`) carries `identity`. A tag
@@ -92,8 +93,10 @@ back.
   as they are. Setting `{ type = "None" }` on an endpoint that already has the identity stops the
   module managing it but leaves the identity on the endpoint; remove it in Azure if it must go.
 
-A full azapi version of this module, with the same interface, is planned separately as the
-sister module `libre-devops/terraform-azapi-data-collection`.
+A full azapi version of this module, with the same interface and the identity on the endpoint
+itself, is [`libre-devops/terraform-azapi-data-collection`](https://github.com/libre-devops/terraform-azapi-data-collection).
+Switching to it is a source change: it carries `moved` blocks from this module's resources and a
+`removed` block that drops this patch from state without touching the endpoint.
 
 ## Upgrading from 5.0.1 to 5.1.0
 

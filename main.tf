@@ -27,7 +27,7 @@ resource "azurerm_monitor_data_collection_endpoint" "this" {
 
 # azurerm 5.16.0's azurerm_monitor_data_collection_endpoint has no identity block, so each endpoint
 # gets its managed identity from this azapi patch (a network security perimeter needs one). A full
-# azapi module with the same interface is planned: libre-devops/terraform-azapi-data-collection.
+# azapi module with the same interface is libre-devops/terraform-azapi-data-collection.
 resource "azapi_update_resource" "data_collection_endpoint_identity" {
   for_each = local.endpoint_identities
 
