@@ -22,7 +22,7 @@ resource "azurerm_monitor_data_collection_endpoint" "this" {
 
   kind                          = each.value.kind
   description                   = each.value.description
-  public_network_access_enabled = each.value.public_network_access_enabled
+  public_network_access_enabled = !each.value.secured_by_perimeter && each.value.public_network_access_enabled
 }
 
 # azurerm 5.16.0's azurerm_monitor_data_collection_endpoint has no identity block, so each endpoint
@@ -57,6 +57,30 @@ resource "azapi_update_resource" "data_collection_endpoint_identity" {
   lifecycle {
     # A replaced endpoint (a new location, say) comes back under the same id with no identity, so
     # patch it again in the same apply. An in-place endpoint update keeps its id and the identity.
+    replace_triggered_by = [azurerm_monitor_data_collection_endpoint.this[each.key].id]
+  }
+}
+
+# AzureRM 5 reads both Disabled and SecuredByPerimeter as false. Track the ARM value for
+# both cases so opting out can restore Disabled without opening the endpoint. When enabling
+# public access again, AzureRM sees the boolean change and writes Enabled itself.
+resource "azapi_update_resource" "endpoint_network_access" {
+  for_each = {
+    for k, e in var.data_collection_endpoints : k => e.secured_by_perimeter ? "SecuredByPerimeter" : "Disabled"
+    if e.secured_by_perimeter || !e.public_network_access_enabled
+  }
+
+  type        = "Microsoft.Insights/dataCollectionEndpoints@${var.data_collection_endpoint_api_version}"
+  resource_id = azurerm_monitor_data_collection_endpoint.this[each.key].id
+  body = {
+    properties = { networkAcls = { publicNetworkAccess = each.value } }
+  }
+  ignore_missing_property = false
+
+  # Both patches read and write the endpoint, so finish the identity change first.
+  depends_on = [azapi_update_resource.data_collection_endpoint_identity]
+
+  lifecycle {
     replace_triggered_by = [azurerm_monitor_data_collection_endpoint.this[each.key].id]
   }
 }

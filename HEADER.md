@@ -57,6 +57,19 @@ The examples are runnable: `minimal` ships syslog and performance counters to Lo
 through one endpoint; `complete` adds a Windows rule, transforms, managed identity, and both
 association kinds proven against a real VM.
 
+## Network security perimeter
+
+Set `secured_by_perimeter = true` on an individual endpoint to send
+`SecuredByPerimeter` to Azure. Configure its perimeter association and access rules
+separately. This setting takes precedence over `public_network_access_enabled`.
+By default the existing boolean still selects `Enabled` or `Disabled`. To opt out
+and keep public access off, set both flags to `false`.
+
+AzureRM reads both restricted modes as `false`. The module manages the exact ARM
+value with a separate AzAPI update for each restricted endpoint, including those
+with `identity.type = "None"`. A private endpoint can therefore gain an update
+in state when upgrading. Enabling public access again is handled by AzureRM.
+
 ## Data collection endpoint identity (azapi patch)
 
 azurerm 5.16.0's `azurerm_monitor_data_collection_endpoint` has no `identity` block, although ARM
@@ -70,7 +83,7 @@ one `azapi_update_resource` per endpoint that reads the endpoint, sets `identity
 back.
 
 - **The default.** `identity` unset on an endpoint means `SystemAssigned`. `{ type = "None" }`
-  means no patch for that endpoint. `UserAssigned` and `"SystemAssigned, UserAssigned"` take
+  skips the identity patch for that endpoint. `UserAssigned` and `"SystemAssigned, UserAssigned"` take
   `identity_ids` and pass through as `identity.type` and `identity.userAssignedIdentities`.
   `data_collection_endpoint_principal_ids` maps each endpoint to its system-assigned principal
   id (null where it has none).

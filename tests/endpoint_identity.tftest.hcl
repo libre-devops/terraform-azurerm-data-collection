@@ -208,3 +208,30 @@ run "rejects_identity_ids_on_system_assigned" {
 
   expect_failures = [var.data_collection_endpoints]
 }
+
+run "perimeter_access_is_independent_of_identity" {
+  command = plan
+  variables {
+    data_collection_endpoints = {
+      "dce-private"     = { public_network_access_enabled = false }
+      "dce-perimeter"   = { secured_by_perimeter = true }
+      "dce-no-identity" = { secured_by_perimeter = true, public_network_access_enabled = false, identity = { type = "None" } }
+    }
+  }
+  assert {
+    condition = (
+      azapi_update_resource.endpoint_network_access["dce-private"].body.properties.networkAcls.publicNetworkAccess == "Disabled" &&
+      azapi_update_resource.endpoint_network_access["dce-perimeter"].body.properties.networkAcls.publicNetworkAccess == "SecuredByPerimeter" &&
+      azapi_update_resource.endpoint_network_access["dce-no-identity"].body.properties.networkAcls.publicNetworkAccess == "SecuredByPerimeter"
+    )
+    error_message = "Perimeter access should apply only to the selected endpoints, even without an identity."
+  }
+
+  assert {
+    condition = (
+      alltrue([for e in azurerm_monitor_data_collection_endpoint.this : !e.public_network_access_enabled]) &&
+      !contains(keys(azapi_update_resource.data_collection_endpoint_identity), "dce-no-identity")
+    )
+    error_message = "The AzureRM boolean must stay false and the identity opt-out must remain effective."
+  }
+}

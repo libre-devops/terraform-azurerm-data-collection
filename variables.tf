@@ -1,8 +1,7 @@
 variable "data_collection_endpoint_api_version" {
   description = <<-EOT
-    API version of Microsoft.Insights/dataCollectionEndpoints for the azapi patch that sets each
-    endpoint's managed identity (azurerm has no identity block for endpoints, see the README).
-    The patch is an azapi_update_resource, which azapi does not validate against its embedded
+    API version of Microsoft.Insights/dataCollectionEndpoints for the endpoint identity and network access
+    updates. Both use azapi_update_resource, which azapi does not validate against its embedded
     schema, so a newer version works without a schema_validation_enabled switch; ARM checks the
     body on the PUT.
   EOT
@@ -24,14 +23,19 @@ variable "data_collection_endpoints" {
     one. public_network_access_enabled defaults to true because a private endpoint only works
     once an AMPLS (monitor-private-link-scope module) fronts it; flip it off when that plumbing
     exists. identity: unset means SystemAssigned, which a network security perimeter needs for
-    intra-perimeter access; type "None" leaves the endpoint's identity alone (no patch);
+    intra-perimeter access; type "None" leaves the endpoint's identity alone (no identity patch);
     UserAssigned and "SystemAssigned, UserAssigned" take identity_ids. azurerm cannot set it, so
     the module patches it on through azapi (see the README).
+
+    Set secured_by_perimeter = true to select SecuredByPerimeter for this endpoint.
+    It takes precedence over public_network_access_enabled. Manage the perimeter association
+    separately. The default is false.
   EOT
   type = map(object({
     kind                          = optional(string)
     description                   = optional(string)
     public_network_access_enabled = optional(bool, true)
+    secured_by_perimeter          = optional(bool, false)
 
     identity = optional(object({
       type         = string

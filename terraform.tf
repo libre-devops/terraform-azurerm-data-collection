@@ -2,8 +2,7 @@ terraform {
   required_version = ">= 1.17.0, < 2.0.0"
 
   required_providers {
-    # Only for the endpoint identity patch: azurerm has no identity block for data collection
-    # endpoints (see main.tf).
+    # Endpoint identity and network access settings missing from AzureRM.
     azapi = {
       source  = "azure/azapi"
       version = ">= 2.0.0, < 3.0.0"
