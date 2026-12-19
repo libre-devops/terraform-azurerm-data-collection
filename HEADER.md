@@ -111,6 +111,12 @@ left on the default failed at apply. 5.2.0 removes the patch
 `public_network_access_enabled = false` gets an `azapi_update_resource.endpoint_network_access` in
 state on the next apply, which writes `Disabled`, the value Azure already holds.
 
+**Ordering.** That update is a second write on an endpoint straight after its create. The module's
+rules and associations, and every output that hands an endpoint on (`data_collection_endpoint_ids`,
+its zipmap and `data_collection_endpoints`), wait for it, so a rule, a private link scope or a
+perimeter association that takes an endpoint from this module starts only after the module has
+finished writing to it.
+
 ## Upgrading from 5.0.1 to 5.1.0
 
 5.1.0 adds the `azure/azapi` provider as a requirement, so run `terraform init -upgrade` and the

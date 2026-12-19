@@ -311,6 +311,10 @@ resource "azurerm_monitor_data_collection_rule" "this" {
       transform_kql      = data_flow.value.transform_kql
     }
   }
+
+  # The network access update is a second write on an endpoint straight after its create. A rule
+  # starts only after the module has finished writing to the endpoints.
+  depends_on = [azapi_update_resource.endpoint_network_access]
 }
 
 # An association binds a rule OR an endpoint to the target, never both on one association
@@ -334,4 +338,6 @@ resource "azurerm_monitor_data_collection_rule_association" "this" {
     ? azurerm_monitor_data_collection_endpoint.this[each.value.endpoint].id
     : each.value.endpoint_id
   )
+
+  depends_on = [azapi_update_resource.endpoint_network_access]
 }

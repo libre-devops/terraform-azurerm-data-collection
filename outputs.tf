@@ -1,11 +1,16 @@
+# Every output that hands an endpoint to another resource waits for the network access update as
+# well as for the endpoint, so a private link scope, a perimeter association or a rule outside this
+# module starts only after the module has finished writing to the endpoint.
 output "data_collection_endpoint_ids" {
   description = "Map of data collection endpoint name to its id."
   value       = { for k, v in azurerm_monitor_data_collection_endpoint.this : k => v.id }
+  depends_on  = [azapi_update_resource.endpoint_network_access]
 }
 
 output "data_collection_endpoint_ids_zipmap" {
   description = "Map of data collection endpoint name to {name, id} for easy composition."
   value       = { for k, v in azurerm_monitor_data_collection_endpoint.this : k => { name = v.name, id = v.id } }
+  depends_on  = [azapi_update_resource.endpoint_network_access]
 }
 
 output "data_collection_endpoints" {
@@ -17,6 +22,7 @@ output "data_collection_endpoints" {
     logs_ingestion_endpoint       = v.logs_ingestion_endpoint
     metrics_ingestion_endpoint    = v.metrics_ingestion_endpoint
   } }
+  depends_on = [azapi_update_resource.endpoint_network_access]
 }
 
 output "data_collection_rule_association_ids" {
