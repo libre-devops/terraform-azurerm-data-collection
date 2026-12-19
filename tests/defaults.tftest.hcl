@@ -1,10 +1,12 @@
-# Plan-time tests for the module. The azurerm provider is mocked, so no credentials, no
-# features block, and no cloud calls are needed:
+# Plan-time tests for the module. The azurerm and azapi providers are mocked, so no credentials,
+# no features block, and no cloud calls are needed:
 #   terraform init -backend=false && terraform test
 #
 # The mock still runs provider plan validation, so ids must be real-shaped.
 
 mock_provider "azurerm" {}
+
+mock_provider "azapi" {}
 
 variables {
   resource_group_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-dcr-01"
@@ -176,6 +178,11 @@ run "renders_the_full_surface" {
   assert {
     condition     = length(azurerm_monitor_data_collection_rule.this["dcr-ldo-uks-tst-001"].data_flow) == 3
     error_message = "All three data flows should render."
+  }
+
+  assert {
+    condition     = length(azapi_update_resource.data_collection_endpoint_identity) == 1
+    error_message = "The endpoint should get the identity patch by default."
   }
 }
 
