@@ -1,5 +1,19 @@
 locals {
   rg_name = provider::azurerm::parse_resource_id(var.resource_group_id)["resource_group_name"]
+
+  # Without an explicit output stream, the input stream names identify the target tables.
+  # Keep computed workspace ids in the values so they can be unknown during planning.
+  custom_table_targets = {
+    for name, rule in var.data_collection_rules : name => flatten([
+      for flow in rule.data_flows : [
+        for dest in rule.destinations.log_analytics : [
+          for stream in flow.output_stream == null ? flow.streams : [flow.output_stream] :
+          "${dest.workspace_resource_id}/tables/${trimprefix(stream, "Custom-")}"
+          if startswith(stream, "Custom-") && endswith(stream, "_CL")
+        ] if contains(flow.destinations, dest.name)
+      ]
+    ]) if rule.wait_for_custom_tables
+  }
 }
 
 resource "azurerm_monitor_data_collection_endpoint" "this" {
@@ -16,8 +30,21 @@ resource "azurerm_monitor_data_collection_endpoint" "this" {
   public_network_access_enabled = each.value.public_network_access_enabled
 }
 
+# Azure Monitor can reject a newly created table with InvalidOutputTable after Log Analytics
+# reports success. Wait once per rule and repeat when the target workspace or table changes.
+resource "time_sleep" "custom_tables" {
+  for_each = { for name, tables in local.custom_table_targets : name => tables if length(tables) > 0 }
+
+  create_duration = "120s"
+  triggers = {
+    tables = jsonencode(sort(distinct(each.value)))
+  }
+}
+
 resource "azurerm_monitor_data_collection_rule" "this" {
   for_each = var.data_collection_rules
+
+  depends_on = [time_sleep.custom_tables]
 
   resource_group_name = local.rg_name
   location            = var.location

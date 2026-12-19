@@ -5,6 +5,7 @@
 # The mock still runs provider plan validation, so ids must be real-shaped.
 
 mock_provider "azurerm" {}
+mock_provider "time" {}
 
 variables {
   resource_group_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-dcr-01"
@@ -154,6 +155,17 @@ run "renders_the_full_surface" {
   expect_failures = [check.open_endpoints_are_visible]
 
   assert {
+    condition = (
+      length(time_sleep.custom_tables) == 1 &&
+      time_sleep.custom_tables["dcr-ldo-uks-tst-001"].create_duration == "120s" &&
+      jsondecode(time_sleep.custom_tables["dcr-ldo-uks-tst-001"].triggers.tables) == [
+        "${var.data_collection_rules["dcr-ldo-uks-tst-001"].destinations.log_analytics[0].workspace_resource_id}/tables/AppLog_CL"
+      ]
+    )
+    error_message = "The rule should wait once for its Log Analytics custom table."
+  }
+
+  assert {
     condition     = length(azurerm_monitor_data_collection_endpoint.this) == 1 && length(azurerm_monitor_data_collection_rule.this) == 1 && length(azurerm_monitor_data_collection_rule_association.this) == 2
     error_message = "One endpoint, one rule, and two associations should plan."
   }
@@ -176,6 +188,34 @@ run "renders_the_full_surface" {
   assert {
     condition     = length(azurerm_monitor_data_collection_rule.this["dcr-ldo-uks-tst-001"].data_flow) == 3
     error_message = "All three data flows should render."
+  }
+}
+
+run "only_waits_for_custom_table_outputs" {
+  command = plan
+
+  variables {
+    data_collection_rules = {
+      for name, flow in {
+        implicit = { streams = ["Custom-AppLog_CL"], destinations = ["law"] }
+        existing = { streams = ["Custom-AppLog_CL"], destinations = ["law"] }
+        builtin  = { streams = ["Microsoft-Perf"], destinations = ["law"] }
+        filtered = { streams = ["Custom-AppLog_CL"], destinations = ["law"], output_stream = "Microsoft-Perf" }
+        other    = { streams = ["Custom-AppLog_CL"], destinations = ["archive"] }
+        } : name => {
+        wait_for_custom_tables = name != "existing"
+        destinations           = var.data_collection_rules["dcr-ldo-uks-tst-001"].destinations
+        data_flows             = [flow]
+      }
+    }
+    data_collection_rule_associations = {}
+  }
+
+  expect_failures = [check.open_endpoints_are_visible]
+
+  assert {
+    condition     = keys(time_sleep.custom_tables) == ["implicit"]
+    error_message = "Only custom table outputs to Log Analytics should wait, unless the rule opts out."
   }
 }
 

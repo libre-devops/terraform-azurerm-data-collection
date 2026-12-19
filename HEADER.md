@@ -53,3 +53,27 @@ holds the invariants:
 The examples are runnable: `minimal` ships syslog and performance counters to Log Analytics
 through one endpoint; `complete` adds a Windows rule, transforms, managed identity, and both
 association kinds proven against a real VM.
+
+## Custom tables in Log Analytics
+
+Create the table first. When the same stack creates it with
+`libre-devops/log-analytics-workspace/azurerm`, put `depends_on = [module.log_analytics]` on the
+data collection module, using the name of your workspace module. A reference to the workspace
+ID alone does not order the rule after the table.
+
+Azure Monitor can return `InvalidOutputTable` after Log Analytics reports that a table is ready.
+In a UK South test, the rule failed 23 seconds after the table write succeeded. For rules that
+send a `Custom-<Table>_CL` output to Log Analytics, the module waits two minutes before creating
+the rule. This allows time for propagation but cannot guarantee readiness. If the rule still
+fails, check the destination workspace, table name and schema.
+
+Set `wait_for_custom_tables = false` on a rule to skip its wait for established tables.
+The module uses `output_stream` when set and the input streams otherwise. Keep stream names and
+destination names known at plan time. Workspace IDs can be computed during the apply.
+
+## Upgrading from 5.0
+
+Run `terraform init` to install the HashiCorp time provider. Each affected rule gains one
+`time_sleep` resource on the first apply. The waits run in parallel before the module writes
+any rules. Changing the set of target tables or workspaces repeats the relevant wait.
+Existing rule addresses stay the same.
