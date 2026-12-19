@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.17.0, < 2.0.0"
 
   required_providers {
-    # Endpoint identity and network access settings missing from AzureRM.
+    # Endpoint network access setting (SecuredByPerimeter, Disabled) missing from AzureRM.
     azapi = {
       source  = "azure/azapi"
       version = ">= 2.0.0, < 3.0.0"

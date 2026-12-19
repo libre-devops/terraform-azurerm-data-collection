@@ -8,15 +8,6 @@ output "data_collection_endpoint_ids_zipmap" {
   value       = { for k, v in azurerm_monitor_data_collection_endpoint.this : k => { name = v.name, id = v.id } }
 }
 
-output "data_collection_endpoint_principal_ids" {
-  description = "Map of data collection endpoint name to the principal id of its system-assigned identity, set by the module's azapi identity patch (null where the endpoint has no system-assigned identity, or identity.type is None)."
-  value = { for k in keys(azurerm_monitor_data_collection_endpoint.this) : k => (
-    strcontains(try(local.endpoint_identities[k].type, "None"), "SystemAssigned")
-    ? azapi_update_resource.data_collection_endpoint_identity[k].output.principal_id
-    : null
-  ) }
-}
-
 output "data_collection_endpoints" {
   description = "Map of endpoint name to its useful attributes: id, immutable id, and the configuration access, logs ingestion, and metrics ingestion endpoints."
   value = { for k, v in azurerm_monitor_data_collection_endpoint.this : k => {

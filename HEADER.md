@@ -46,12 +46,14 @@ holds the invariants:
 - **The endpoint story is honest**: `check` blocks surface every endpoint left on public
   network access (the workable default until an AMPLS fronts it) and every rule whose sources
   ingest through an endpoint it does not have.
-- **Endpoints get a managed identity by default**: a system-assigned identity on every data
-  collection endpoint, which a network security perimeter needs. azurerm cannot set it, so the
-  module patches it on through azapi (see below).
+- **Rules get a managed identity by default**: a system-assigned identity on every data
+  collection rule unless `identity` is set. `identity = { type = "None" }` leaves a rule without
+  one; `UserAssigned` takes `identity_ids`. azurerm takes one identity type on a rule, so
+  `"SystemAssigned, UserAssigned"` is refused. An endpoint takes no managed identity: ARM accepts
+  only `None` on `Microsoft.Insights/dataCollectionEndpoints`.
 - **Composition-ready outputs**: ids, zipmaps, immutable ids (the `DCR-...` identifier agents
-  and the ingestion API use), rule identities, endpoint identity principal ids, and the
-  endpoint's ingestion and configuration access URLs.
+  and the ingestion API use), rule identities, and the endpoint's ingestion and configuration
+  access URLs.
 
 The examples are runnable: `minimal` ships syslog and performance counters to Log Analytics
 through one endpoint; `complete` adds a Windows rule, transforms, managed identity, and both
@@ -66,59 +68,51 @@ By default the existing boolean still selects `Enabled` or `Disabled`. To opt ou
 and keep public access off, set both flags to `false`.
 
 AzureRM reads both restricted modes as `false`. The module manages the exact ARM
-value with a separate AzAPI update for each restricted endpoint, including those
-with `identity.type = "None"`. A private endpoint can therefore gain an update
-in state when upgrading. Enabling public access again is handled by AzureRM.
+value with a separate AzAPI update (`azapi_update_resource.endpoint_network_access`)
+for each restricted endpoint, at the api-version in `data_collection_endpoint_api_version`
+(default `2023-03-11`). Enabling public access again is handled by AzureRM.
 
-## Data collection endpoint identity (azapi patch)
+## Upgrading from 5.1.0 to 5.2.0
 
-azurerm 5.16.0's `azurerm_monitor_data_collection_endpoint` has no `identity` block, although ARM
-supports one on `Microsoft.Insights/dataCollectionEndpoints` (api-version 2023-03-11). A data
-collection endpoint in a network security perimeter needs one: Learn's
-[Transition to a network security perimeter](https://learn.microsoft.com/azure/private-link/network-security-perimeter-transition)
-says "Managed identity needs to be assigned on resources for perimeter access", and the portal
-warns that only managed identity authenticated requests are allowed between resources in a
-perimeter. So the module keeps the azurerm endpoint and adds the identity with an azapi patch:
-one `azapi_update_resource` per endpoint that reads the endpoint, sets `identity` and PUTs it
-back.
+**Rules get a system-assigned identity.** Every data collection rule now gets a system-assigned
+managed identity unless `identity` is set. An existing rule that had no identity gets an in-place
+update that adds one on the next apply; the rule is not replaced, so its id and immutable id stay
+the same. To keep a rule without one, set `identity = { type = "None" }` on it:
 
-- **The default.** `identity` unset on an endpoint means `SystemAssigned`. `{ type = "None" }`
-  skips the identity patch for that endpoint. `UserAssigned` and `"SystemAssigned, UserAssigned"` take
-  `identity_ids` and pass through as `identity.type` and `identity.userAssignedIdentities`.
-  `data_collection_endpoint_principal_ids` maps each endpoint to its system-assigned principal
-  id (null where it has none).
-- **What it means for callers.** The module now needs the `azure/azapi` provider (`>= 2.0.0,
-  < 3.0.0`). Terraform installs it on `init`; it reads the same `ARM_*` environment variables
-  and Azure CLI login as azurerm, so a `provider "azapi" {}` block is only needed to set options
-  such as `use_oidc` explicitly. The patch's api-version is `data_collection_endpoint_api_version`
-  (default `2023-03-11`). `azapi_update_resource` has no `schema_validation_enabled` switch, so
-  there is none here. It does keep only the properties its embedded schema knows, and
-  `dataCollectionEndpoints@2023-03-11` has `identity` in that schema.
-- **azurerm updates keep the identity.** azurerm 5.16.0 updates an endpoint by reading it,
-  changing only the arguments that changed (tags, description, kind, public network access) and
-  PUTting the whole model back, and that model (`insights/2023-03-11`) carries `identity`. A tag
-  change does not drop it. If the identity goes anyway (removed outside Terraform), the patch
-  reads the endpoint on every plan with `ignore_missing_property = false`, so the next plan
-  shows the drift and the next apply puts it back. An endpoint that is replaced (a new
-  `location`) comes back under the same id with no identity, so the patch is replaced with it
-  (`replace_triggered_by`) and runs again in the same apply.
-- **Opting out later.** `azapi_update_resource` does nothing on destroy: the properties it set stay
-  as they are. Setting `{ type = "None" }` on an endpoint that already has the identity stops the
-  module managing it but leaves the identity on the endpoint; remove it in Azure if it must go.
+```hcl
+data_collection_rules = {
+  "dcr-ldo-uks-prd-001" = {
+    identity = { type = "None" }
+    # ...
+  }
+}
+```
 
-A full azapi version of this module, with the same interface and the identity on the endpoint
-itself, is [`libre-devops/terraform-azapi-data-collection`](https://github.com/libre-devops/terraform-azapi-data-collection).
-Switching to it is a source change: it carries `moved` blocks from this module's resources and a
-`removed` block that drops this patch from state without touching the endpoint.
+`identity.type` is now required when `identity` is set, so `identity = {}`, which meant
+SystemAssigned in 5.1.0, is now refused: leave `identity` unset instead. 5.2.0 also checks at plan
+time what the provider refused at apply: `identity.type` must be `None`, `SystemAssigned` or
+`UserAssigned`, and `identity_ids` is required for `UserAssigned` and not allowed for the others.
+
+**The endpoint identity is gone.** 5.1.0 patched a system-assigned identity onto every data
+collection endpoint by default. It never worked: ARM refuses any identity on
+`Microsoft.Insights/dataCollectionEndpoints` ("The supported types are 'None'"), so every endpoint
+left on the default failed at apply. 5.2.0 removes the patch
+(`azapi_update_resource.data_collection_endpoint_identity`), the endpoint `identity` input and the
+`data_collection_endpoint_principal_ids` output.
+
+- `identity` on an endpoint is no longer an input. Terraform drops an attribute the type does not
+  declare without an error, so a leftover `identity` on an endpoint is ignored; remove it.
+- A plan from a 5.1.0 state can show `azapi_update_resource.data_collection_endpoint_identity`
+  to destroy. Destroying an `azapi_update_resource` changes nothing in Azure.
+- Remove any reference to the `data_collection_endpoint_principal_ids` output.
+
+**Endpoint network access.** `secured_by_perimeter` is new: see
+[Network security perimeter](#network-security-perimeter). An endpoint with
+`public_network_access_enabled = false` gets an `azapi_update_resource.endpoint_network_access` in
+state on the next apply, which writes `Disabled`, the value Azure already holds.
 
 ## Upgrading from 5.0.1 to 5.1.0
 
-5.1.0 gives every data collection endpoint a system-assigned identity by default.
-
-- **Run `terraform init -upgrade`.** The module now requires the `azure/azapi` provider as well as
-  azurerm, so the lock file gains it.
-- **Existing endpoints get an identity on the next apply.** The plan shows one
-  `azapi_update_resource.data_collection_endpoint_identity` to create per endpoint and no change
-  to the azurerm endpoints, rules or associations. The endpoint is updated in place, not
-  replaced, so its id, immutable id and ingestion URLs stay the same.
-- **To keep an endpoint without one**, set `identity = { type = "None" }` on it before applying.
+5.1.0 adds the `azure/azapi` provider as a requirement, so run `terraform init -upgrade` and the
+lock file gains it. Its endpoint identity fails on every endpoint create (see the 5.2.0 notes
+above): go straight to 5.2.0.

@@ -25,8 +25,6 @@ variables {
       kind                     = "Linux"
       data_collection_endpoint = "dce-ldo-uks-tst-001"
 
-      identity = {}
-
       stream_declarations = {
         "Custom-AppLog" = {
           columns = [
@@ -181,8 +179,8 @@ run "renders_the_full_surface" {
   }
 
   assert {
-    condition     = length(azapi_update_resource.data_collection_endpoint_identity) == 1
-    error_message = "The endpoint should get the identity patch by default."
+    condition     = length(azapi_update_resource.endpoint_network_access) == 0
+    error_message = "An endpoint left on public network access should need no network access update."
   }
 }
 

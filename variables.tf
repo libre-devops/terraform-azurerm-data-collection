@@ -1,7 +1,7 @@
 variable "data_collection_endpoint_api_version" {
   description = <<-EOT
-    API version of Microsoft.Insights/dataCollectionEndpoints for the endpoint identity and network access
-    updates. Both use azapi_update_resource, which azapi does not validate against its embedded
+    API version of Microsoft.Insights/dataCollectionEndpoints for the endpoint network access
+    update. It uses azapi_update_resource, which azapi does not validate against its embedded
     schema, so a newer version works without a schema_validation_enabled switch; ARM checks the
     body on the PUT.
   EOT
@@ -22,10 +22,8 @@ variable "data_collection_endpoints" {
     log files, IIS logs, or Prometheus forwarding need one, and AMPLS private ingestion scopes
     one. public_network_access_enabled defaults to true because a private endpoint only works
     once an AMPLS (monitor-private-link-scope module) fronts it; flip it off when that plumbing
-    exists. identity: unset means SystemAssigned, which a network security perimeter needs for
-    intra-perimeter access; type "None" leaves the endpoint's identity alone (no identity patch);
-    UserAssigned and "SystemAssigned, UserAssigned" take identity_ids. azurerm cannot set it, so
-    the module patches it on through azapi (see the README).
+    exists. An endpoint takes no managed identity: ARM accepts only None on
+    Microsoft.Insights/dataCollectionEndpoints.
 
     Set secured_by_perimeter = true to select SecuredByPerimeter for this endpoint.
     It takes precedence over public_network_access_enabled. Manage the perimeter association
@@ -36,34 +34,12 @@ variable "data_collection_endpoints" {
     description                   = optional(string)
     public_network_access_enabled = optional(bool, true)
     secured_by_perimeter          = optional(bool, false)
-
-    identity = optional(object({
-      type         = string
-      identity_ids = optional(list(string))
-    }))
   }))
   default = {}
 
   validation {
     condition     = alltrue([for e in values(var.data_collection_endpoints) : e.kind == null ? true : contains(["Linux", "Windows"], e.kind)])
     error_message = "data_collection_endpoints kind must be Linux or Windows when set."
-  }
-
-  validation {
-    condition = alltrue([
-      for e in values(var.data_collection_endpoints) :
-      e.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(e.identity.type, ""))
-    ])
-    error_message = "data_collection_endpoints identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
-  }
-
-  validation {
-    condition = alltrue([
-      for e in values(var.data_collection_endpoints) : e.identity == null ? true : (
-        strcontains(try(e.identity.type, ""), "UserAssigned") ? length(coalesce(try(e.identity.identity_ids, null), [])) > 0 : length(coalesce(try(e.identity.identity_ids, null), [])) == 0
-      )
-    ])
-    error_message = "data_collection_endpoints identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 }
 
@@ -132,6 +108,10 @@ variable "data_collection_rules" {
     log-analytics-workspace module creates custom tables natively (custom_tables, via
     azurerm_log_analytics_workspace_table_custom_log); reference its custom_table_ids so the
     table lands before the rule.
+
+    identity: unset means SystemAssigned; { type = "None" } leaves the rule with no identity;
+    UserAssigned takes identity_ids. azurerm takes one identity type on a rule, so
+    "SystemAssigned, UserAssigned" is refused.
   EOT
   type = map(object({
     kind        = optional(string)
@@ -140,9 +120,10 @@ variable "data_collection_rules" {
     data_collection_endpoint    = optional(string)
     data_collection_endpoint_id = optional(string)
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
-      type         = optional(string, "SystemAssigned")
-      identity_ids = optional(list(string), [])
+      type         = string
+      identity_ids = optional(list(string))
     }))
 
     stream_declarations = optional(map(object({
@@ -355,6 +336,23 @@ variable "data_collection_rules" {
       ]
     ]))
     error_message = "log_files format must be text or json."
+  }
+
+  validation {
+    condition = alltrue([
+      for r in values(var.data_collection_rules) :
+      r.identity == null || contains(["None", "SystemAssigned", "UserAssigned"], try(r.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned or UserAssigned (leave identity unset for SystemAssigned). azurerm takes one identity type on a data collection rule, not both."
+  }
+
+  validation {
+    condition = alltrue([
+      for r in values(var.data_collection_rules) : r.identity == null ? true : (
+        strcontains(try(r.identity.type, ""), "UserAssigned") ? length(coalesce(try(r.identity.identity_ids, null), [])) > 0 : length(coalesce(try(r.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 }
 

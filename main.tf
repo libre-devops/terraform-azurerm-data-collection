@@ -1,13 +1,12 @@
 locals {
   rg_name = provider::azurerm::parse_resource_id(var.resource_group_id)["resource_group_name"]
 
-  # The identity each endpoint gets from the azapi patch below. Unset means SystemAssigned;
-  # type "None" means no patch, so the endpoint's identity is left as it is.
-  endpoint_identities = {
-    for k, e in var.data_collection_endpoints : k => {
-      type         = e.identity == null ? "SystemAssigned" : e.identity.type
-      identity_ids = e.identity == null ? [] : coalesce(e.identity.identity_ids, [])
-    } if try(e.identity.type, "SystemAssigned") != "None"
+  # System-assigned unless the caller says otherwise: identity = { type = "None" } opts out.
+  rule_identities = {
+    for k, r in var.data_collection_rules : k => (
+      r.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      r.identity.type == "None" ? null : r.identity
+    )
   }
 }
 
@@ -25,42 +24,6 @@ resource "azurerm_monitor_data_collection_endpoint" "this" {
   public_network_access_enabled = !each.value.secured_by_perimeter && each.value.public_network_access_enabled
 }
 
-# azurerm 5.16.0's azurerm_monitor_data_collection_endpoint has no identity block, so each endpoint
-# gets its managed identity from this azapi patch (a network security perimeter needs one). A full
-# azapi module with the same interface is libre-devops/terraform-azapi-data-collection.
-resource "azapi_update_resource" "data_collection_endpoint_identity" {
-  for_each = local.endpoint_identities
-
-  type        = "Microsoft.Insights/dataCollectionEndpoints@${var.data_collection_endpoint_api_version}"
-  resource_id = azurerm_monitor_data_collection_endpoint.this[each.key].id
-
-  # ARM spells the combined type without the space azurerm uses.
-  body = {
-    identity = merge(
-      { type = replace(each.value.type, " ", "") },
-      length(each.value.identity_ids) > 0 ? { userAssignedIdentities = { for id in each.value.identity_ids : id => {} } } : {},
-    )
-  }
-
-  # azapi's default (true) keeps the configured value when the response leaves a property out, so
-  # an identity dropped outside this module would never show as drift. With false, the next plan
-  # shows it and the next apply puts it back. The body holds no write-only property to lose.
-  ignore_missing_property = false
-
-  # ARM compares the identity type without regard to case.
-  ignore_casing = true
-
-  response_export_values = {
-    principal_id = "identity.principalId"
-  }
-
-  lifecycle {
-    # A replaced endpoint (a new location, say) comes back under the same id with no identity, so
-    # patch it again in the same apply. An in-place endpoint update keeps its id and the identity.
-    replace_triggered_by = [azurerm_monitor_data_collection_endpoint.this[each.key].id]
-  }
-}
-
 # AzureRM 5 reads both Disabled and SecuredByPerimeter as false. Track the ARM value for
 # both cases so opting out can restore Disabled without opening the endpoint. When enabling
 # public access again, AzureRM sees the boolean change and writes Enabled itself.
@@ -76,9 +39,6 @@ resource "azapi_update_resource" "endpoint_network_access" {
     properties = { networkAcls = { publicNetworkAccess = each.value } }
   }
   ignore_missing_property = false
-
-  # Both patches read and write the endpoint, so finish the identity change first.
-  depends_on = [azapi_update_resource.data_collection_endpoint_identity]
 
   lifecycle {
     replace_triggered_by = [azurerm_monitor_data_collection_endpoint.this[each.key].id]
@@ -105,11 +65,11 @@ resource "azurerm_monitor_data_collection_rule" "this" {
   )
 
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.rule_identities[each.key] == null ? [] : [local.rule_identities[each.key]]
 
     content {
       type         = identity.value.type
-      identity_ids = identity.value.type == "UserAssigned" ? identity.value.identity_ids : null
+      identity_ids = identity.value.identity_ids
     }
   }
 

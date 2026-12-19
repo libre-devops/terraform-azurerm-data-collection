@@ -137,8 +137,6 @@ module "data_collection" {
       description              = "Linux baseline: syslog and core performance counters into Log Analytics and platform metrics."
       data_collection_endpoint = local.dce_name
 
-      identity = {}
-
       data_sources = {
         syslogs = [{
           name           = "syslog-baseline"
